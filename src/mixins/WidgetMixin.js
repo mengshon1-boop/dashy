@@ -266,10 +266,16 @@ const WidgetMixin = {
       this.updater = setInterval(() => { this.update(); }, this.updateInterval);
     },
     /* Called when an error occurs. Logs to handler, and passes to parent component */
-    error(msg, stackTrace, quite = false) {
-      ErrorHandler(msg, stackTrace);
+    error(msg, errorObj = null, quite = false) {
+      ErrorHandler(msg, errorObj);
       if (!this.options.ignoreErrors && !quite) {
-        this.$emit('error', msg);
+        if (errorObj && typeof errorObj === 'object' && errorObj.type) {
+          this.$emit('error', errorObj);
+        } else if (typeof msg === 'object' && msg.type) {
+          this.$emit('error', msg);
+        } else {
+          this.$emit('error', msg);
+        }
       }
     },
     /* When a data request update starts, show loader */
@@ -383,6 +389,35 @@ const WidgetMixin = {
               return;
             }
             
+            if (typeof dataToResolve === 'string' && dataToResolve.trim() !== '') {
+              const trimmed = dataToResolve.trim();
+              
+              if (trimmed.startsWith('<')) {
+                const errorInfo = {
+                  type: WidgetErrorTypes.JSON_PARSE_ERROR,
+                  message: 'Expected JSON but received HTML response. This often indicates an error page, redirect, or the endpoint returns an HTML document instead of JSON data.',
+                  responsePreview: trimmed.substring(0, 200) + (trimmed.length > 200 ? '...' : ''),
+                };
+                const formattedError = formatWidgetError(errorInfo, currentUseProxy);
+                this.error(formattedError.message, formattedError);
+                reject(formattedError);
+                return;
+              }
+              
+              if ((trimmed.startsWith('{') && !trimmed.endsWith('}')) || 
+                  (trimmed.startsWith('[') && !trimmed.endsWith(']'))) {
+                const errorInfo = {
+                  type: WidgetErrorTypes.JSON_PARSE_ERROR,
+                  message: 'Received malformed JSON data. The response appears to be incomplete or corrupted.',
+                  responsePreview: trimmed.substring(0, 200) + (trimmed.length > 200 ? '...' : ''),
+                };
+                const formattedError = formatWidgetError(errorInfo, currentUseProxy);
+                this.error(formattedError.message, formattedError);
+                reject(formattedError);
+                return;
+              }
+            }
+            
             resolve(dataToResolve);
           })
           .catch((dataFetchError) => {
@@ -404,20 +439,29 @@ const WidgetMixin = {
                 };
               } else if (dataFetchError.request) {
                 const errorMsg = dataFetchError.message || '';
-                if (errorMsg.includes('Failed to fetch') || errorMsg.includes('NetworkError')) {
-                  errorInfo = {
-                    type: WidgetErrorTypes.NETWORK_ERROR,
-                    message: currentUseProxy
-                      ? 'Unable to connect to the proxy server. Check if Dashy server is running and accessible.'
-                      : 'Unable to connect to the target server. This may be due to CORS restrictions, network outage, or the server is unreachable.',
-                    originalMessage: errorMsg,
-                  };
-                } else if (errorMsg.includes('CORS') || errorMsg.includes('Access-Control')) {
+                
+                if (errorMsg.includes('CORS') || errorMsg.includes('Access-Control')) {
                   errorInfo = {
                     type: WidgetErrorTypes.CORS_ERROR,
                     message: 'The target server does not allow cross-origin requests. Try enabling useProxy: true in your widget configuration.',
                     originalMessage: errorMsg,
                   };
+                } else if (errorMsg.includes('Failed to fetch') || errorMsg.includes('NetworkError')) {
+                  if (!currentUseProxy) {
+                    errorInfo = {
+                      type: WidgetErrorTypes.CORS_ERROR,
+                      message: 'Unable to connect to the target server. This is most likely a CORS restriction. Try enabling useProxy: true in your widget configuration.',
+                      originalMessage: errorMsg,
+                      possibleCauses: ['CORS restriction', 'Network outage', 'Server unreachable'],
+                      suggestedFix: 'Enable useProxy: true',
+                    };
+                  } else {
+                    errorInfo = {
+                      type: WidgetErrorTypes.NETWORK_ERROR,
+                      message: 'Unable to connect to the proxy server. Check if Dashy server is running and accessible.',
+                      originalMessage: errorMsg,
+                    };
+                  }
                 } else {
                   errorInfo = {
                     type: WidgetErrorTypes.NETWORK_ERROR,
