@@ -1,8 +1,60 @@
 <template>
   <div :class="`theme-configurator-wrapper ${showingAllVars ? 'showing-all' : ''}`">
     <h3 class="configurator-title">{{ $t('theme-maker.title') }}</h3>
+    
+    <div v-if="showNewThemeModal" class="modal-overlay" @click.self="cancelNewTheme">
+      <div class="modal-content">
+        <h4>{{ $t('theme-maker.create-new-theme') }}</h4>
+        <input
+          v-model="newThemeName"
+          class="theme-name-input"
+          :placeholder="$t('theme-maker.enter-theme-name')"
+          @keyup.enter="createNewTheme"
+        />
+        <div v-if="newThemeError" class="error-message">{{ newThemeError }}</div>
+        <div class="modal-buttons">
+          <Button :click="createNewTheme">
+            {{ $t('theme-maker.create-button') }}
+          </Button>
+          <Button :click="cancelNewTheme">
+            {{ $t('theme-maker.cancel-button') }}
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <div v-if="showImportModal" class="modal-overlay" @click.self="cancelImport">
+      <div class="modal-content import-modal">
+        <h4>{{ $t('theme-maker.import-theme') }}</h4>
+        <textarea
+          v-model="importJsonText"
+          class="import-textarea"
+          :placeholder="$t('theme-maker.paste-json-here')"
+          rows="8"
+        />
+        <div v-if="importError" class="error-message">{{ importError }}</div>
+        <input
+          type="file"
+          ref="fileInput"
+          accept=".json"
+          class="file-input"
+          @change="handleFileSelect"
+        />
+        <div class="import-buttons">
+          <Button :click="triggerFileInput">
+            {{ $t('theme-maker.choose-file') }}
+          </Button>
+          <Button :click="importFromText">
+            {{ $t('theme-maker.import-button') }}
+          </Button>
+          <Button :click="cancelImport">
+            {{ $t('theme-maker.cancel-button') }}
+          </Button>
+        </div>
+      </div>
+    </div>
+
     <div class="color-row-container">
-      <!-- Show color swatch input for each color -->
       <div class="color-row" v-for="colorName in Object.keys(customColors)" :key="colorName">
         <label :for="`color-input-${colorName}`" class="color-name">
           {{colorName.replaceAll('-', ' ')}}
@@ -31,22 +83,35 @@
           :class="`misc-input ${isTextual(colorName, customColors[colorName]) ? 'long-input' : ''}`"
           @input="setVariable(colorName, customColors[colorName])"
         />
-      </div> <!-- End of color list -->
+      </div>
     </div>
-    <!-- More options: Export, Reset, Show all -->
+    
     <p @click="showFontVariables" class="action-text-btn show-all-vars-btn">
         {{ $t('theme-maker.change-fonts-button') }}
     </p>
     <p @click="findAllVariableNames" class="action-text-btn show-all-vars-btn">
        {{ $t('theme-maker.show-all-button') }}
     </p>
+    
+    <div class="export-import-section">
+      <p @click="exportToJsonFile" class="action-text-btn">
+        {{ $t('theme-maker.export-json-button') }}
+      </p>
+      <p @click="openImportModal" class="action-text-btn">
+        {{ $t('theme-maker.import-button') }}
+      </p>
+    </div>
+    
     <p @click="exportToClipboard" class="action-text-btn">
       {{ $t('theme-maker.export-button') }}
+    </p>
+    <p @click="openNewThemeModal" class="action-text-btn">
+      {{ $t('theme-maker.save-as-new-theme') }}
     </p>
     <p @click="resetAndSave" class="action-text-btn">
        {{ $t('theme-maker.reset-button') }} '{{ themeToEdit }}'
     </p>
-    <!-- Save and cancel buttons -->
+    
     <div class="action-buttons">
       <Button :click="saveChanges">
         <SaveIcon /> {{ $t('theme-maker.save-button') }}
@@ -66,6 +131,7 @@ import { localStorageKeys, mainCssVars, swatches } from '@/utils/defaults';
 import Button from '@/components/FormElements/Button';
 import SaveIcon from '@/assets/interface-icons/save-config.svg';
 import CancelIcon from '@/assets/interface-icons/config-cancel.svg';
+import ThemeHelpers from '@/utils/ThemeHelpers';
 
 export default {
   name: 'ThemeMaker',
@@ -80,21 +146,24 @@ export default {
       customColors: this.makeInitialData(mainCssVars),
       showingAllVars: false,
       swatches,
+      showNewThemeModal: false,
+      showImportModal: false,
+      newThemeName: '',
+      newThemeError: '',
+      importJsonText: '',
+      importError: '',
     };
   },
   props: {
     themeToEdit: String,
   },
   methods: {
-    /* Finds the current dominent value for a given CSS variable */
     getCssVariableValue(cssVar) {
       return getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim() || 'inherit';
     },
-    /* Sets the value to a given variable in the DOM */
     setVariable(variable, value) {
       document.documentElement.style.setProperty(`--${variable}`, value);
     },
-    /* Updates browser storage, and srore with new color settings, and shows success msg */
     saveChanges() {
       const priorSettings = JSON.parse(localStorage[localStorageKeys.CUSTOM_COLORS] || '{}');
       priorSettings[this.themeToEdit] = this.customColors;
@@ -103,7 +172,6 @@ export default {
       this.$toasted.show(this.$t('theme-maker.saved-toast', { theme: this.themeToEdit }));
       this.$emit('closeThemeConfigurator');
     },
-    /* Itterates over available variables, removing them from the DOM */
     resetUnsavedColors() {
       const variables = Object.keys(this.customColors);
       variables.forEach((variable) => {
@@ -112,7 +180,6 @@ export default {
       this.customColors = this.makeInitialData(mainCssVars);
       this.$emit('closeThemeConfigurator');
     },
-    /* Resets styles, and removes data for current theme from local storage */
     resetAndSave() {
       const priorSettings = JSON.parse(localStorage[localStorageKeys.CUSTOM_COLORS] || '{}');
       delete priorSettings[this.themeToEdit];
@@ -120,7 +187,6 @@ export default {
       this.resetUnsavedColors();
       this.$toasted.show(this.$t('theme-maker.reset-toast', { theme: this.themeToEdit }));
     },
-    /* Generates CSS for the currently applied variables, and copys to users clipboard */
     exportToClipboard() {
       const themeName = this.themeToEdit.replace(/^\w/, c => c.toUpperCase());
       let clipboardText = `// Custom Colors for ${themeName}\n`;
@@ -130,7 +196,157 @@ export default {
       navigator.clipboard.writeText(clipboardText);
       this.$toasted.show(this.$t('theme-maker.copied-toast', { theme: themeName }));
     },
-    /* Returns a JSON object, with the variable name as key, and color as value */
+    exportToJsonFile() {
+      const jsonContent = ThemeHelpers.exportThemeToJson(this.themeToEdit, this.customColors);
+      const filename = `${this.themeToEdit}-theme.json`;
+      ThemeHelpers.downloadThemeFile(jsonContent, filename);
+      this.$toasted.show(this.$t('theme-maker.exported-toast'));
+    },
+    openImportModal() {
+      this.showImportModal = true;
+      this.importJsonText = '';
+      this.importError = '';
+    },
+    cancelImport() {
+      this.showImportModal = false;
+      this.importJsonText = '';
+      this.importError = '';
+    },
+    triggerFileInput() {
+      this.$refs.fileInput.click();
+    },
+    handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+      
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        this.importJsonText = e.target.result;
+      };
+      reader.onerror = () => {
+        this.importError = this.$t('theme-maker.file-read-error');
+      };
+      reader.readAsText(file);
+    },
+    importFromText() {
+      this.importError = '';
+      
+      const result = ThemeHelpers.importThemeFromJson(this.importJsonText);
+      
+      if (!result.success) {
+        this.importError = result.error;
+        return;
+      }
+      
+      if (result.type === 'single') {
+        this.applyImportedTheme(result.theme);
+      } else if (result.type === 'multiple') {
+        this.applyImportedThemes(result.themes);
+      }
+    },
+    applyImportedTheme(theme) {
+      const { themeName, variables } = theme;
+      
+      const validation = ThemeHelpers.validateThemeVariables(variables);
+      if (!validation.valid) {
+        this.importError = validation.errors.join(', ');
+        return;
+      }
+      
+      if (ThemeHelpers.isBuiltInTheme(themeName)) {
+        const priorSettings = JSON.parse(localStorage[localStorageKeys.CUSTOM_COLORS] || '{}');
+        priorSettings[themeName] = variables;
+        localStorage.setItem(localStorageKeys.CUSTOM_COLORS, JSON.stringify(priorSettings));
+        this.$store.commit(StoreKeys.SET_CUSTOM_COLORS, priorSettings);
+      } else {
+        const saveResult = ThemeHelpers.saveCustomTheme(themeName, variables);
+        if (!saveResult.success) {
+          this.importError = saveResult.error;
+          return;
+        }
+      }
+      
+      this.customColors = { ...variables };
+      ThemeHelpers.applyThemeVariables(variables);
+      
+      this.$emit('themeImported', themeName);
+      this.cancelImport();
+      this.$toasted.show(this.$t('theme-maker.imported-toast', { theme: themeName }));
+    },
+    applyImportedThemes(themes) {
+      let importedCount = 0;
+      let failedCount = 0;
+      
+      themes.forEach((theme) => {
+        const { themeName, variables } = theme;
+        
+        const validation = ThemeHelpers.validateThemeVariables(variables);
+        if (!validation.valid) {
+          failedCount++;
+          return;
+        }
+        
+        if (ThemeHelpers.isBuiltInTheme(themeName)) {
+          const priorSettings = JSON.parse(localStorage[localStorageKeys.CUSTOM_COLORS] || '{}');
+          priorSettings[themeName] = variables;
+          localStorage.setItem(localStorageKeys.CUSTOM_COLORS, JSON.stringify(priorSettings));
+        } else {
+          ThemeHelpers.saveCustomTheme(themeName, variables);
+        }
+        importedCount++;
+      });
+      
+      this.cancelImport();
+      
+      if (importedCount > 0) {
+        this.$toasted.show(this.$t('theme-maker.imported-multiple-toast', { count: importedCount }));
+      }
+      if (failedCount > 0) {
+        this.$toasted.show(this.$t('theme-maker.import-failed-toast', { count: failedCount }));
+      }
+    },
+    openNewThemeModal() {
+      this.showNewThemeModal = true;
+      this.newThemeName = '';
+      this.newThemeError = '';
+    },
+    cancelNewTheme() {
+      this.showNewThemeModal = false;
+      this.newThemeName = '';
+      this.newThemeError = '';
+    },
+    createNewTheme() {
+      this.newThemeError = '';
+      
+      const trimmedName = this.newThemeName.trim().toLowerCase().replace(/\s+/g, '-');
+      
+      if (!ThemeHelpers.isValidThemeName(trimmedName)) {
+        this.newThemeError = this.$t('theme-maker.invalid-theme-name');
+        return;
+      }
+      
+      if (ThemeHelpers.isBuiltInTheme(trimmedName)) {
+        this.newThemeError = this.$t('theme-maker.theme-name-exists');
+        return;
+      }
+      
+      const existingThemes = ThemeHelpers.getCustomThemeNames();
+      if (existingThemes.includes(trimmedName)) {
+        this.newThemeError = this.$t('theme-maker.theme-name-exists');
+        return;
+      }
+      
+      const result = ThemeHelpers.saveCustomTheme(trimmedName, this.customColors);
+      
+      if (!result.success) {
+        this.newThemeError = result.error;
+        return;
+      }
+      
+      this.$emit('themeCreated', trimmedName);
+      this.cancelNewTheme();
+      this.$toasted.show(this.$t('theme-maker.theme-created-toast', { theme: trimmedName }));
+    },
     makeInitialData(variableArray) {
       const data = {};
       const hasDash = (colorVar) => (/^--/.exec(colorVar));
@@ -141,14 +357,12 @@ export default {
       });
       return data;
     },
-    /* Adds font variables to list */
     showFontVariables() {
       const currentVariables = this.customColors;
       const fonts = ['font-headings', 'font-body', 'font-monospace'];
       const fontVariables = this.makeInitialData(fonts);
       this.customColors = { ...currentVariables, ...fontVariables };
     },
-    /* Find all available CSS variables for the current applied theme */
     findAllVariableNames() {
       const availableVariables = Array.from(document.styleSheets)
         .filter(sheet => sheet.href === null || sheet.href.startsWith(window.location.origin))
@@ -166,16 +380,12 @@ export default {
       this.customColors = this.makeInitialData(availableVariables);
       this.showingAllVars = true;
     },
-    /* Returns a complmenting text color for the palete input foreground */
-    /* White if the color is dark, otherwise black */
     getForegroundColor(colorHex) {
-      /* Converts a 3-digit hex code to a 6-digit hex code (e.g. #f01 --> #ff0011) */
       const threeToSix = (hex) => {
         let digit = hex;
         digit = digit.split('').map((item) => (item === '#' ? item : item + item)).join('');
         return digit;
       };
-      /* Converts hex code to RGB (e.g. #ff0011 --> rgb(255,0,0) ) */
       const hexToRgb = (hex) => {
         let hexCode = hex.slice(0, 7);
         if (hex.startsWith('#') && hex.length === 4) hexCode = threeToSix(hexCode);
@@ -184,23 +394,18 @@ export default {
         const parse = (index) => parseInt(colorParts[index], 16);
         return colorParts ? { r: parse(1), g: parse(2), b: parse(3) } : null;
       };
-      /* Given an RGB value, return the lightness ratio */
       const getLightness = (rgb) => (rgb.r * 299 + rgb.g * 587 + rgb.b * 114) / 1000;
-      if (!colorHex.startsWith('#')) return 'white'; // Not a hex, do nothing
-      // Convert hex to RGB obj, get lightness, and return opposing color
+      if (!colorHex.startsWith('#')) return 'white';
       return getLightness(hexToRgb(colorHex.trim())) < 100 ? 'white' : 'black';
     },
-    /* The contents of the style attribute, to set background and text color of swatch */
     makeSwatchStyles(colorName) {
       const contrastingColor = this.getForegroundColor(this.customColors[colorName]);
       return `background:${this.customColors[colorName]};`
       + `color:${contrastingColor}; border: 1px solid ${contrastingColor}`;
     },
-    /* Determines if a given variable should NOT use the color picker component */
     isColor(variableName, variableValue) {
-      // If value is a dimension, then it aint a color
       if ((/rem|px|%/.exec(variableValue))) return false;
-      const nonColorVariables = [ // Known non-color variables
+      const nonColorVariables = [
         '--font-headings', '--font-body', '--font-monospace',
         '--curve-factor', '--curve-factor-navbar', '--curve-factor-small',
         '--dimming-factor', '--scroll-bar-width', '--header-height', '--footer-height',
@@ -208,11 +413,9 @@ export default {
         '--item-icon-transform-hover', '--item-group-shadow', '--context-menu-shadow',
         '--settings-container-shadow', '--side-bar-width',
       ];
-      // If the variable name is known to not be a color (in above list)
       if (nonColorVariables.includes(`--${variableName}`)) return false;
-      return true; // It must be a color, we'll use the color picker
+      return true;
     },
-    /* Determine if a given key is that of a known font variable, or has a long value */
     isTextual(varName, varValue) {
       return varName.startsWith('font-') || (varValue && varValue.length > 12);
     },
@@ -227,9 +430,9 @@ div.theme-configurator-wrapper {
   position: absolute;
   top: 4rem;
   right: 1rem;
-  width: 16rem;
+  width: 18rem;
   min-height: 12rem;
-  max-height: 32rem;
+  max-height: 36rem;
   padding: 0.5rem;
   z-index: 5;
   overflow-y: visible;
@@ -246,7 +449,7 @@ div.theme-configurator-wrapper {
 
   div.color-row-container {
     max-height: 20rem;
-    overflow-y: visible;
+    overflow-y: auto;
     @extend .scroll-bar;
     div.color-row {
       display: flex;
@@ -256,6 +459,7 @@ div.theme-configurator-wrapper {
       border-bottom: 1px dashed var(--primary);
       label.color-name {
         text-transform: capitalize;
+        font-size: 0.85rem;
       }
     }
   }
@@ -287,6 +491,81 @@ div.theme-configurator-wrapper {
       &:hover { box-shadow: none; }
     }
   }
+
+  .modal-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1000;
+  }
+
+  .modal-content {
+    background: var(--config-settings-background);
+    color: var(--config-settings-color);
+    padding: 1.5rem;
+    border-radius: var(--curve-factor);
+    min-width: 20rem;
+    max-width: 30rem;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.5);
+
+    h4 {
+      margin-top: 0;
+      text-align: center;
+    }
+
+    .theme-name-input, .import-textarea {
+      width: 100%;
+      padding: 0.75rem;
+      margin: 0.5rem 0;
+      border: 1px solid var(--primary);
+      border-radius: var(--curve-factor);
+      background: var(--background);
+      color: var(--config-settings-color);
+      font-size: 1rem;
+    }
+
+    .import-textarea {
+      resize: vertical;
+      min-height: 10rem;
+      font-family: var(--font-monospace);
+      font-size: 0.85rem;
+    }
+
+    .error-message {
+      color: #ff6b6b;
+      font-size: 0.85rem;
+      margin: 0.5rem 0;
+    }
+
+    .modal-buttons, .import-buttons {
+      display: flex;
+      justify-content: flex-end;
+      gap: 0.5rem;
+      margin-top: 1rem;
+
+      button {
+        min-width: 5rem;
+        padding: 0.5rem 1rem;
+      }
+    }
+
+    .file-input {
+      display: none;
+    }
+  }
+
+  .export-import-section {
+    display: flex;
+    justify-content: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
 }
 
 p.action-text-btn {
@@ -298,6 +577,7 @@ p.action-text-btn {
   text-decoration: underline;
   border-radius: var(--curve-factor);
   border: 1px solid var(--background-darker);
+  font-size: 0.85rem;
   &:hover {
     background: var(--background);
     border-color: var(--primary);

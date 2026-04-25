@@ -7,6 +7,7 @@
 import Keys from '@/utils/StoreMutations';
 import ErrorHandler from '@/utils/ErrorHandler';
 import { builtInThemes, localStorageKeys, mainCssVars } from '@/utils/defaults';
+import ThemeHelpers from '@/utils/ThemeHelpers';
 
 const ThemingMixin = {
   data: () => ({
@@ -43,10 +44,15 @@ const ThemingMixin = {
       }
       return availableThemes;
     },
-    /* Combines all theme names for dropdown (built-in, user-defined and stylesheets) */
+    /* Combines all theme names for dropdown (built-in, user-defined, custom themes and stylesheets) */
     themeNames() {
+      const customThemeNames = ThemeHelpers.getCustomThemeNames();
       const externalThemeNames = Object.keys(this.externalThemes);
-      return [...this.extraThemeNames, ...externalThemeNames, ...builtInThemes];
+      return [...customThemeNames, ...this.extraThemeNames, ...externalThemeNames, ...builtInThemes];
+    },
+    /* Gets all custom themes saved by the user */
+    customThemes() {
+      return ThemeHelpers.getAllCustomThemes();
     },
   },
   watch: {
@@ -104,14 +110,29 @@ const ThemingMixin = {
     },
     /* Determines if a given theme is local / not a custom user stylesheet */
     isThemeLocal(themeToCheck) {
-      const localThemes = [...builtInThemes, ...this.extraThemeNames];
+      const customThemeNames = ThemeHelpers.getCustomThemeNames();
+      const localThemes = [...customThemeNames, ...builtInThemes, ...this.extraThemeNames];
       return localThemes.includes(themeToCheck);
     },
-    /* Updates theme. Checks if the new theme is local or external,
+    /* Checks if a theme is a custom user-created theme */
+    isCustomTheme(themeToCheck) {
+      return ThemeHelpers.getCustomThemeNames().includes(themeToCheck);
+    },
+    /* Applies a custom user theme */
+    applyCustomTheme(themeName) {
+      this.resetToDefault();
+      const customTheme = ThemeHelpers.getCustomTheme(themeName);
+      if (customTheme) {
+        ThemeHelpers.applyThemeVariables(customTheme);
+      }
+    },
+    /* Updates theme. Checks if the new theme is local, custom, or external,
     and calls appropriate updating function. Updates local storage */
     updateTheme(newTheme) {
       if (newTheme.toLowerCase() === 'default') {
         this.resetToDefault();
+      } else if (this.isCustomTheme(newTheme)) {
+        this.applyCustomTheme(newTheme);
       } else if (this.isThemeLocal(newTheme)) {
         this.applyLocalTheme(newTheme);
       } else if (this.externalThemes[newTheme]) {
