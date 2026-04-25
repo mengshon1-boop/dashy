@@ -125,6 +125,7 @@ module.exports = {
     THEME: 'theme',
     PRIMARY_THEME: 'primaryTheme',
     CUSTOM_COLORS: 'customColors',
+    CUSTOM_THEMES: 'customThemes',
     CONF_SECTIONS: 'confSections',
     CONF_PAGES: 'confPages',
     CONF_WIDGETS: 'confSections',

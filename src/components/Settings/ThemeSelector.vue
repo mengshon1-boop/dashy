@@ -21,6 +21,8 @@
       v-if="themeConfiguratorOpen"
       :themeToEdit="selectedTheme"
       @closeThemeConfigurator="closeThemeConfigurator()"
+      @themeCreated="onThemeCreated"
+      @themeImported="onThemeImported"
     />
   </div>
 </template>
@@ -63,6 +65,18 @@ export default {
         this.$store.commit(Keys.SET_MODAL_OPEN, false);
         this.themeConfiguratorOpen = false;
       }
+    },
+    /* Handle when a new theme is created */
+    onThemeCreated(themeName) {
+      this.selectedTheme = themeName;
+      this.$store.commit(Keys.SET_THEME, themeName);
+      this.updateTheme(themeName);
+    },
+    /* Handle when a theme is imported */
+    onThemeImported(themeName) {
+      this.selectedTheme = themeName;
+      this.$store.commit(Keys.SET_THEME, themeName);
+      this.updateTheme(themeName);
     },
   },
 };

@@ -22,23 +22,45 @@ global.console = {
   error: console.error, // eslint-disable-line no-console
 };
 
-// Mock localStorage for tests
-const localStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn(),
+// Mock localStorage with actual storage and vitest mock capabilities
+const createStorageMock = () => {
+  const storage = new Map();
+  
+  const getItem = vi.fn((key) => {
+    return storage.has(key) ? String(storage.get(key)) : null;
+  });
+  
+  const setItem = vi.fn((key, value) => {
+    storage.set(key, String(value));
+  });
+  
+  const removeItem = vi.fn((key) => {
+    storage.delete(key);
+  });
+  
+  const clear = vi.fn(() => {
+    storage.clear();
+  });
+  
+  const mockReset = () => {
+    storage.clear();
+    getItem.mockReset();
+    setItem.mockReset();
+    removeItem.mockReset();
+    clear.mockReset();
+  };
+  
+  return {
+    getItem,
+    setItem,
+    removeItem,
+    clear,
+    mockReset,
+  };
 };
-global.localStorage = localStorageMock;
 
-// Mock sessionStorage for tests
-const sessionStorageMock = {
-  getItem: vi.fn(),
-  setItem: vi.fn(),
-  removeItem: vi.fn(),
-  clear: vi.fn(),
-};
-global.sessionStorage = sessionStorageMock;
+global.localStorage = createStorageMock();
+global.sessionStorage = createStorageMock();
 
 // Mock window.matchMedia (for responsive design tests, skipped in Node environment)
 if (typeof window !== 'undefined') Object.defineProperty(window, 'matchMedia', {
